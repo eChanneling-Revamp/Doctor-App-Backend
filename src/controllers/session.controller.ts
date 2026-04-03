@@ -1,68 +1,151 @@
 
 
 import { Request, Response } from "express";
-import prisma from "../config/prisma";
+import {
+  createSessionService,
+  getSessionsByDoctorService,
+  getSessionByIdService,
+  updateSessionService,
+  deleteSessionService,
+  getSessionPatientCountService,
+} from "../services/session.service";
 
 // ================= CREATE SESSION =================
 export async function createSession(req: Request, res: Response) {
   try {
     const {
       doctorId,
+      hospitalId,
+      nurseId,
       hospitalName,
       patientCapacity,
       startTime,
       endTime,
       sessionType,
       location,
+      notes,
       scheduledAt,
-      nurse_details,
     } = req.body;
 
+    // Validate required fields
     if (!doctorId) {
-      return res.status(400).json({ error: "doctorId is required" });
+      return res.status(400).json({ error: "Doctor ID is required" });
+    }
+    if (!hospitalId) {
+      return res.status(400).json({ error: "Hospital ID is required" });
+    }
+    if (!nurseId) {
+      return res.status(400).json({ error: "Nurse ID is required" });
+    }
+    if (!patientCapacity || patientCapacity <= 0) {
+      return res.status(400).json({ error: "Patient capacity must be greater than 0" });
+    }
+    if (!startTime || !endTime) {
+      return res.status(400).json({ error: "Start time and end time are required" });
+    }
+    if (!sessionType) {
+      return res.status(400).json({ error: "Session type is required" });
+    }
+    if (!location && !hospitalName) {
+      return res.status(400).json({ error: "Location or hospital name is required" });
     }
 
-    // Create session with all required fields
-   const session = await prisma.session.create({
-  data: {
-    doctorId: String(doctorId),
-    hospitalId: String(req.body.hospitalId),   // required!
-    nurseId: String(req.body.nurseId),         // required!
-    hospitalName: hospitalName || "",
-    patientCapacity: patientCapacity || 0,
-    startTime: new Date(startTime),
-    endTime: new Date(endTime),
-    sessionType: sessionType || "",
-    location: location || "",
-    scheduledAt: scheduledAt ? new Date(scheduledAt) : new Date(),
-    nurse_details: nurse_details || "",
-  },
-});
+    const session = await createSessionService({
+      doctorId,
+      hospitalId,
+      nurseId,
+      patientCapacity,
+      startTime: new Date(startTime),
+      endTime: new Date(endTime),
+      sessionType,
+      location,
+      hospitalName,
+      notes,
+      scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
+    });
 
-
-        // If doctors/hospitals are relations, you can connect like:
-        // doctors: { connect: { id: String(doctorId) } },
-        // hospitals: { connect: { name: hospitalName } },
-     
-    res.status(201).json(session);
+    res.status(201).json({
+      success: true,
+      message: "Session created successfully",
+      data: session,
+    });
   } catch (error: any) {
     console.error("Error creating session:", error);
-    res.status(500).json({ error: error.message });
+    res.status(400).json({
+      success: false,
+      error: error.message || "Failed to create session",
+    });
   }
 }
 
-// ================= LIST SESSIONS =================
+// ================= LIST SESSIONS FOR DOCTOR =================
 export async function listSessions(req: Request, res: Response) {
   try {
-    const { doctorId } = req.query;
+    const { doctorId, startDate, endDate } = req.query;
 
-    const sessions = await prisma.session.findMany({
-      where: doctorId ? { doctorId: String(doctorId) } : {},
+    if (!doctorId) {
+      return res.status(400).json({ error: "Doctor ID is required" });
+    }
+
+    const sessions = await getSessionsByDoctorService(
+      String(doctorId),
+      {
+        startDate: startDate ? new Date(String(startDate)) : undefined,
+        endDate: endDate ? new Date(String(endDate)) : undefined,
+      }
+    );
+
+    res.json({
+      success: true,
+      data: sessions,
+      count: sessions.length,
     });
-
-    res.json(sessions);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    console.error("Error listing sessions:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Failed to list sessions",
+    });
+  }
+}
+
+// ================= GET SESSION BY ID =================
+export async function getSession(req: Request, res: Response) {
+  try {
+    const { id } = req.params;
+
+    const session = await getSessionByIdService(id);
+
+    res.json({
+      success: true,
+      data: session,
+    });
+  } catch (error: any) {
+    console.error("Error getting session:", error);
+    res.status(404).json({
+      success: false,
+      error: error.message || "Session not found",
+    });
+  }
+}
+
+// ================= GET SESSION PATIENT COUNT =================
+export async function getSessionPatientCount(req: Request, res: Response) {
+  try {
+    const { id } = req.params;
+
+    const count = await getSessionPatientCountService(id);
+
+    res.json({
+      success: true,
+      data: count,
+    });
+  } catch (error: any) {
+    console.error("Error getting session count:", error);
+    res.status(404).json({
+      success: false,
+      error: error.message || "Session not found",
+    });
   }
 }
 
@@ -71,34 +154,36 @@ export async function updateSession(req: Request, res: Response) {
   try {
     const { id } = req.params;
     const {
-      hospitalName,
       patientCapacity,
       startTime,
       endTime,
       sessionType,
       location,
-      scheduledAt,
-      nurse_details,
+      hospitalName,
+      notes,
     } = req.body;
 
-    const session = await prisma.session.update({
-      where: { id: String(id) },
-      data: {
-        hospitalName,
-        patientCapacity,
-        startTime: startTime ? new Date(startTime) : undefined,
-        endTime: endTime ? new Date(endTime) : undefined,
-        sessionType,
-        location,
-        scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
-        nurse_details,
-      },
+    const session = await updateSessionService(id, {
+      patientCapacity,
+      startTime: startTime ? new Date(startTime) : undefined,
+      endTime: endTime ? new Date(endTime) : undefined,
+      sessionType,
+      location,
+      hospitalName,
+      notes,
     });
 
-    res.json(session);
+    res.json({
+      success: true,
+      message: "Session updated successfully",
+      data: session,
+    });
   } catch (error: any) {
     console.error("Error updating session:", error);
-    res.status(500).json({ error: error.message });
+    res.status(400).json({
+      success: false,
+      error: error.message || "Failed to update session",
+    });
   }
 }
 
@@ -107,13 +192,17 @@ export async function deleteSession(req: Request, res: Response) {
   try {
     const { id } = req.params;
 
-    await prisma.session.delete({
-      where: { id: String(id) },
-    });
+    await deleteSessionService(id);
 
-    res.json({ message: "Deleted" });
+    res.json({
+      success: true,
+      message: "Session deleted successfully",
+    });
   } catch (error: any) {
     console.error("Error deleting session:", error);
-    res.status(500).json({ error: error.message });
+    res.status(400).json({
+      success: false,
+      error: error.message || "Failed to delete session",
+    });
   }
 }

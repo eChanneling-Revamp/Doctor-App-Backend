@@ -35,6 +35,22 @@ export const register = async (req: Request, res: Response) => {
       }
     });
 
+    // Create corresponding doctor record
+    const doctor = await prisma.doctor.create({
+      data: {
+        name: fullName,
+        email,
+        specialization: medicalSpec || "General",
+        qualification: "MD",
+        experience: 0,
+        phonenumber: phone,
+        consultationFee: 0,
+        hospitalId: hospital ? [hospital] : [],
+        isActive: true,
+        status: "PENDING"
+      }
+    });
+
     // Generate OTP
     const otp = generateOTP();
     await prisma.oTP.create({
@@ -46,7 +62,7 @@ export const register = async (req: Request, res: Response) => {
     });
 
     console.log("SIGNUP OTP:", otp);
-    res.json({ message: "Registered successfully. OTP sent." });
+    res.json({ message: "Registered successfully. OTP sent.", doctorId: doctor.id });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Registration failed" });
@@ -64,8 +80,11 @@ export const login = async (req: Request, res: Response) => {
     const valid = await comparePassword(password, user.password);
     if (!valid) return res.status(401).json({ message: "Invalid credentials" });
 
+    // Find associated doctor record
+    const doctor = await prisma.doctor.findUnique({ where: { email } });
+
     const token = generateToken({ id: user.id });
-    res.json({ token, user });
+    res.json({ token, user: { ...user, doctorId: doctor?.id || null } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Login failed" });

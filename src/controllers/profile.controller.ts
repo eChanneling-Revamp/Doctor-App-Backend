@@ -22,7 +22,13 @@ export const getProfile = async (req: Request, res: Response) => {
     }
   });
 
-  res.json(user);
+  // Find associated doctor record
+  const doctor = await prisma.doctor.findUnique({
+    where: { email: user?.email || "" },
+    select: { id: true }
+  });
+
+  res.json({ ...user, doctorId: doctor?.id || null });
 };
 
 // UPDATE PROFILE
